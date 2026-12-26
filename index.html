@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://api.github.com https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<title>Tracker</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:#05070d;color:#f3f5f9;font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;padding:24px 16px}
+main{width:min(560px,100%)}
+h1{font-size:26px;line-height:1.2;margin:0 0 6px;font-weight:600}
+p{margin:0 0 20px;color:#a8b2c6}
+label{display:block;margin:0 0 16px;font-weight:500}
+label small{display:block;font-weight:400;color:#a8b2c6}
+input{width:100%;margin-top:6px;padding:12px;font:inherit;color:inherit;background:#0c1426;border:1px solid #33466f;border-radius:8px}
+button{font:inherit;font-weight:600;min-height:46px;padding:0 20px;border-radius:8px;border:1px solid #33466f;background:none;color:#f3f5f9;cursor:pointer}
+button.go{background:#4a74d9;border-color:#4a74d9}
+button:disabled{opacity:.6;cursor:default}
+:focus-visible{outline:2px solid #a9c1ff;outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+#out{margin:18px 0 0;padding:0;list-style:none}
+#out li{padding:8px 0;border-top:1px solid #1d2943}
+#out .bad{color:#ffb4a8}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<div id="wait"><h1>Opening your tracker</h1><p>The first time on a device takes a little longer.</p></div>
+<form id="f" hidden autocomplete="off">
+  <h1>Connect this device</h1>
+  <p id="why">You do this once on each device. The details stay on this device.</p>
+  <label>Private repository<input id="repo" required value="jacob-james-cunanan/productivity-tracker" spellcheck="false" autocapitalize="off"></label>
+  <label>GitHub token<small>Read-only, for that repository alone. Starts with github_pat_</small><input id="token" type="password" required></label>
+  <label>Google web app address<small>Ends in /exec</small><input id="relay" type="url" required placeholder="https://script.google.com/macros/s/…/exec"></label>
+  <label>Google key<small>From the log after you ran setup</small><input id="key" type="password" required></label>
+  <div class="row"><button class="go" id="go">Check and open</button><button type="button" id="copy" hidden>Copy link for another device</button><button type="button" id="forget" hidden>Remove from this device</button></div>
+  <ul id="out" aria-live="polite"></ul>
+</form>
+</main>
+<script src="store.js"></script>
+<script>
+const $ = i => document.getElementById(i), F = ['repo', 'token', 'relay', 'key'], q = location.search.slice(1);
+const say = (t, bad) => { const li = document.createElement('li'); li.textContent = t; if (bad) li.className = 'bad'; $('out').append(li); };
+const WHY = {github: 'GitHub refused the saved token. It may have expired, so make a new one and paste it here.', offline: 'The app could not load. Check your connection, then try again.'};
+
+async function open() {
+  if (!('serviceWorker' in navigator)) throw new Error('This browser blocks offline apps. Private windows do that, so use a normal window.');
+  await navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'});
+  const reg = await navigator.serviceWorker.ready;
+  if (reg.active.state !== 'activated') await new Promise(r => reg.active.addEventListener('statechange', e => e.target.state === 'activated' && r()));
+  location.replace('app/' + (/^#[a-z]+$/.test(location.hash) ? location.hash : ''));
+}
+function form(c, why) {
+  $('wait').hidden = true; $('f').hidden = false;
+  if (c) for (const k of F) $(k).value = c[k] || '';
+  if (why) $('why').textContent = why;
+  $('copy').hidden = $('forget').hidden = !c;
+}
+async function check(c) {
+  let ok = true;
+  try {
+    const r = await fetch('https://api.github.com/repos/' + c.repo + '/contents/app?ref=main', {headers: {authorization: 'Bearer ' + c.token, accept: 'application/vnd.github+json'}});
+    if (!r.ok) throw r.status; say('GitHub: connected');
+  } catch (e) { ok = false; say(typeof e === 'number' ? 'GitHub refused (' + e + '). Check that the token covers this repository with Contents set to Read-only.' : 'GitHub did not answer. Check your connection.', 1); }
+  try {
+    const r = await (await fetch(c.relay, {method: 'POST', headers: {'content-type': 'text/plain;charset=utf-8'}, body: JSON.stringify({key: c.key, calls: [{op: 'ping'}]})})).json();
+    const p = r.results?.[0]?.ok;
+    if (!p) throw new Error(r.error === 'bad_key' ? 'Google: the key is not right. Copy it again from the log.' : 'Google: ' + (r.error || r.results?.[0]?.error || 'no answer'));
+    say('Google Sheet: ' + p.sheet);
+    for (const k of p.calendars) say('Calendar ' + k.name + (k.ok ? ': connected' : ': not shared yet, so its events will be missing'), !k.ok);
+  } catch (e) { ok = false; say(/^Google:/.test(e.message) ? e.message : 'Google did not answer. Check the address, and that access is set to Anyone.', 1); }
+  return ok;
+}
+$('f').addEventListener('submit', async e => {
+  e.preventDefault(); $('out').textContent = ''; $('go').disabled = true;
+  const c = Object.fromEntries(F.map(k => [k, $(k).value.trim()]));
+  try {
+    if (!/^[\w.-]+\/[\w.-]+$/.test(c.repo)) say('The repository looks like owner/name.', 1);
+    else if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(c.relay)) say('The Google address starts with https://script.google.com/macros/s/ and ends in /exec.', 1);
+    else if (await check(c)) { await Store.clear(); await Store.set('config', c); say('Opening…'); await open(); return; }
+  } catch (x) { say(x.message, 1); }
+  $('go').disabled = false;
+});
+$('copy').addEventListener('click', async () => {
+  const c = await Store.get('config'), link = location.origin + location.pathname + '#c=' + btoa(JSON.stringify(c)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  try { await navigator.clipboard.writeText(link); say('Copied. This link opens your tracker for anyone who has it, so send it only to yourself and delete it afterwards.'); } catch { say('This browser did not allow copying.', 1); }
+});
+$('forget').addEventListener('click', async () => { await Store.clear(); for (const k of await caches.keys()) await caches.delete(k); for (const r of await navigator.serviceWorker.getRegistrations()) if (r.scope === new URL('./', location.href).href) await r.unregister(); location.replace(location.pathname); });
+
+(async () => {
+  try {
+    const m = /^#c=([\w-]+)$/.exec(location.hash);
+    if (m) {
+      history.replaceState(null, '', location.pathname);
+      const c = JSON.parse(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')));
+      form(null, 'These details came from your link. Press Check and open to save them on this device.');
+      for (const k of F) $(k).value = String(c[k] || '');
+      return;
+    }
+    const c = await Store.get('config');
+    if (!c || q === 'setup' || q in WHY) return form(c, WHY[q]);
+    await open();
+  } catch (e) { form(null); say(e.message, 1); }
+})();
+</script>
+</body>
+</html>
