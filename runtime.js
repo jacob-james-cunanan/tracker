@@ -20,7 +20,8 @@
         const r = await fetch(c.relay, {method: 'POST', headers: {'content-type': 'text/plain;charset=utf-8'}, body: JSON.stringify({key: c.key, calls: batch.map(({op, args}) => ({op, args}))}), signal: ctl.signal});
         out = await r.json();
       } catch (e) { throw err(DOWN, 'no answer'); } finally { clearTimeout(stop); }
-      if (out.error) throw err(SAFE, out.error === 'bad_key' ? 'the key on this device is not right. Open setup to change it.' : out.error);
+      if (out.error === 'signed_out') { location.replace(new URL('../?signin', location.href)); throw err(SAFE, 'this device is signed out'); }
+      if (out.error) throw err(SAFE, out.error);
       batch.forEach((b, i) => { const x = out.results[i]; x && 'ok' in x ? b.ok(x.ok) : b.no(err(SAFE, x?.error || 'no answer')); });
     } catch (e) { batch.forEach(b => b.no(e)); }
   }

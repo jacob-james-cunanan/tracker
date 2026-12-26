@@ -36,7 +36,7 @@ const check = cfg => checking ||= (async () => {
 
 async function serve(path, page) {
   const cfg = await Store.get('config'), home = why => Response.redirect(registration.scope + '?' + why, 302);
-  if (!cfg) return page ? home('setup') : new Response('', {status: 403});
+  if (!cfg) return page ? home('signin') : new Response('', {status: 403});
   try {
     let files = await Store.get('files');
     if (!files || files.repo !== cfg.repo) files = await check(cfg);
