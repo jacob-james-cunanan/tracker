@@ -4,7 +4,7 @@ importScripts('store.js');
 const APP = new URL('app/', registration.scope).pathname, API = 'https://api.github.com/repos/', FILES = 'files';
 const TYPES = {html: 'text/html;charset=utf-8', js: 'text/javascript;charset=utf-8', css: 'text/css;charset=utf-8', json: 'application/json', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', svg: 'image/svg+xml', pdf: 'application/pdf', glb: 'model/gltf-binary', bin: 'application/octet-stream', mp3: 'audio/mpeg', mp4: 'video/mp4', woff2: 'font/woff2', wasm: 'application/wasm'};
 // The app may only talk to itself, Google Fonts and Google Apps Script. Any call to Claude is blocked by the browser.
-const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob: https://script.google.com https://script.googleusercontent.com; frame-src 'self' blob:; object-src 'self'; base-uri 'self'; form-action 'self'";
+const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob: https://script.google.com https://script.googleusercontent.com; frame-src 'self' blob:; object-src 'self'; base-uri 'self'; form-action 'self'";
 
 addEventListener('install', () => skipWaiting());
 addEventListener('activate', e => e.waitUntil(clients.claim()));
