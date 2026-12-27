@@ -60,7 +60,7 @@ async function google(body) {
   return r;
 }
 async function ask(op, args) { const x = (await google({key: me.key, calls: [{op, args}]})).results[0]; if (x.error) throw new Error(x.error); return x.ok; }
-const readable = async token => { let r; try { r = await fetch('https://api.github.com/repos/' + site.repo + '/contents/app?ref=main', {headers: {authorization: 'Bearer ' + token, accept: 'application/vnd.github+json'}}); } catch { throw new Error('GitHub did not answer. Check your connection and try again.'); } return r.ok; };
+const readable = async token => { let r; try { r = await fetch('https://api.github.com/repos/' + site.repo + '/contents/app?ref=main', {headers: {authorization: 'Bearer ' + token, accept: 'application/vnd.github+json'}}); } catch { throw new Error('GitHub did not answer. Check your connection and try again.'); } if (r.status >= 429 || (r.status === 403 && (r.headers.get('x-ratelimit-remaining') === '0' || r.headers.has('retry-after')))) throw new Error('GitHub is busy. Try again in a few minutes.'); return r.ok; };
 const busy = (el, fn) => async e => { e.preventDefault(); const b = [...el.querySelectorAll('button')]; b.forEach(x => x.disabled = true); say('One moment…'); try { await fn(); } catch (x) { say(x.message, 1); } b.forEach(x => x.disabled = false); };
 
 async function open() {

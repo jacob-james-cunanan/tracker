@@ -16,7 +16,8 @@ addEventListener('fetch', e => {
 class Refused extends Error {}
 async function github(cfg, path, accept) {
   const r = await fetch(API + cfg.repo + path, {headers: {authorization: 'Bearer ' + cfg.token, accept, 'x-github-api-version': '2022-11-28'}, cache: 'no-store'});
-  if ([401, 403, 404].includes(r.status)) throw new Refused('GitHub answered ' + r.status);
+  const wait = r.status === 403 && (r.headers.get('x-ratelimit-remaining') === '0' || r.headers.has('retry-after')); // too many requests, not a bad token
+  if ([401, 403, 404].includes(r.status) && !wait) throw new Refused('GitHub answered ' + r.status);
   if (!r.ok) throw new Error('GitHub answered ' + r.status);
   return r;
 }
@@ -28,20 +29,30 @@ const check = cfg => checking ||= (async () => {
   const t = await (await github(cfg, `/git/trees/${commit}?recursive=1`, 'application/vnd.github+json')).json(), tree = {};
   for (const f of t.tree) if (f.type === 'blob' && f.path.startsWith('app/')) tree[f.path.slice(4)] = f.sha;
   const now = {repo: cfg.repo, commit, tree};
-  await Store.set('files', now);
-  const keep = new Set(Object.values(tree)), c = await caches.open(FILES);
-  for (const k of await c.keys()) if (!keep.has(k.url.split('/').pop())) await c.delete(k);
+  await Store.set('next', now);
   return now;
 })().finally(() => { checking = null; });
+
+// a new version starts only when the page opens, so one page never mixes files of two versions
+async function use(files) {
+  await Store.set('files', files);
+  const keep = new Set(Object.values(files.tree)), c = await caches.open(FILES);
+  for (const k of await c.keys()) if (!keep.has(k.url.split('/').pop())) await c.delete(k);
+  return files;
+}
 
 async function serve(path, page) {
   const cfg = await Store.get('config'), home = why => Response.redirect(registration.scope + '?' + why, 302);
   if (!cfg) return page ? home('signin') : new Response('', {status: 403});
   try {
     let files = await Store.get('files');
-    if (!files || files.repo !== cfg.repo) files = await check(cfg);
+    if (!files || files.repo !== cfg.repo) files = await use(await check(cfg));
     // opening the app looks for a new version; a slow or missing connection falls back to the saved one
-    else if (page) files = await Promise.race([check(cfg).catch(e => { if (e instanceof Refused) throw e; return files; }), new Promise(r => setTimeout(r, 4000, files))]);
+    else if (page) {
+      const next = await Store.get('next'), saved = next?.repo === cfg.repo ? next : files;
+      const found = await Promise.race([check(cfg).catch(e => { if (e instanceof Refused) throw e; return saved; }), new Promise(r => setTimeout(r, 4000, saved))]);
+      if (found.commit !== files.commit) files = await use(found);
+    }
     const sha = files.tree[path];
     if (!sha) return new Response('Not found', {status: 404});
     const c = await caches.open(FILES), key = new URL('blob/' + sha, registration.scope).href;
