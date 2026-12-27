@@ -73,6 +73,7 @@ async function open() {
 }
 async function clear() {
   await Store.clear();
+  for (const k of Object.keys(localStorage)) if (/^(cp-|cfa1:|pt-|jc-)|^(bd|wd-open|inc-goal|exp-budget)$/.test(k)) localStorage.removeItem(k);
   for (const k of await caches.keys()) await caches.delete(k);
   for (const r of await navigator.serviceWorker.getRegistrations()) if (r.scope === new URL('./', location.href).href) await r.unregister();
 }
